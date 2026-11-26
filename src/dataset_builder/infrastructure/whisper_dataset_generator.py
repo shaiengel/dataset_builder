@@ -283,13 +283,24 @@ class WhisperDatasetGenerator(DatasetGenerator):
 
         return slices
     
-    def _merge_slice_segments(self, slices: list[dict], merge_below_gap_threshold: float = 0.3) -> list[dict]:
+    def _ends_sentence(self, text: str) -> bool:
+        """Check if the text ends with sentence punctuation, ignoring trailing closing quotes and brackets."""
+        return text.rstrip().rstrip("\"'”’״)").endswith((".", "?", "!"))
+
+    def _merge_slice_segments(
+        self, slices: list[dict], pause_threshold: float = 0.3, max_merged_duration: float = 10.0
+    ) -> list[dict]:
         """
-        Merge segments within each slice that are close together.
+        Merge segments within each slice across boundaries that are neither a sentence end nor a pause.
+
+        A boundary is kept if the previous segment ends a sentence (. ? !) or the gap is at least
+        pause_threshold. Otherwise the segments are merged, unless the merged segment would be
+        longer than max_merged_duration.
 
         Args:
             slices: List of slices, each containing a list of segments
-            merge_below_gap_threshold: Merge segments if gap between them is less than this threshold (in seconds)
+            pause_threshold: A gap of at least this many seconds always keeps the boundary
+            max_merged_duration: Longest segment a merge may create (in seconds)
 
         Returns:
             List of slices with merged segments
@@ -312,14 +323,11 @@ class WhisperDatasetGenerator(DatasetGenerator):
                 result_slices.append(new_slice)
                 continue
 
-            # Create a copy of segments to process
-            result_segments = [segment.copy() for segment in segments]
-
-            # Process segments in reverse order
-            i = len(result_segments) - 1
-            while i > 0:  # Stop at index 1 (second segment)
-                current_segment = result_segments[i]
-                prev_segment = result_segments[i - 1]
+            # Process segments in order, merging each one into the previous kept segment when allowed
+            result_segments = [segments[0].copy()]
+            for segment in segments[1:]:
+                current_segment = segment.copy()
+                prev_segment = result_segments[-1]
 
                 # Check if we can merge the current segment with the previous one
                 can_merge = False
@@ -330,24 +338,23 @@ class WhisperDatasetGenerator(DatasetGenerator):
                 # to keep it as is.
                 if all(key in current_segment for key in ["start", "end", "text"]):
 
-                    # Calculate the gap between segments
-                    gap = current_segment["start"] - prev_segment["end"]
+                    # Round to ms to avoid float noise (e.g. 2.3 - 2.0 < 0.3)
+                    gap = round(current_segment["start"] - prev_segment["end"], 3)
+                    merged_duration = current_segment["end"] - prev_segment["start"]
 
-                    # Check if the gap is small enough
-                    if gap < merge_below_gap_threshold:
-                        can_merge = True
+                    can_merge = (
+                        not self._ends_sentence(prev_segment["text"])
+                        and gap < pause_threshold
+                        and merged_duration <= max_merged_duration
+                    )
 
                 if can_merge:
                     # Merge current segment into previous segment
                     prev_segment["end"] = current_segment["end"]
                     prev_segment["text"] = prev_segment["text"] + current_segment["text"]
                     prev_segment["word_scores"] = prev_segment["word_scores"] + current_segment["word_scores"]
-
-                    # Remove the current segment as it's now merged
-                    result_segments.pop(i)
-
-                # Move to previous segment
-                i -= 1
+                else:
+                    result_segments.append(current_segment)
 
             # Add all processed segments to the new slice
             new_slice["segments"] = result_segments
