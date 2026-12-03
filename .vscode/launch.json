@@ -30,7 +30,7 @@
                 "AWS_PROFILE": "portal"
             },
             "args": [
-                "--repo-id", "portal-daf-yomi/portal-daf-yomi-whisper-dataset",
+                "--repo-id", "portal-daf-yomi/portal-daf-yomi-whisper-talmud-dataset",
                 "--test-size", "0.01",
                 "--group-by", "source_id"
             ]
