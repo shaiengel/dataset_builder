@@ -45,7 +45,7 @@ Parameters (constructor, from `Config` via DI):
 
 Steps:
 
-1. Clamp word times to `[0, audio_duration]`. Drop (with a warning) any word longer than `max_duration`.
+1. Keep words in transcript order; clamp each word to `[previous word end, audio_duration]`. Drop (with a warning) any word longer than `max_duration`.
 2. **Lesson start.** The first speech slice starts at `max(0, first_word.start - max_edge_silence)`. If that start is
    ≥ `min_silence_sample`, emit `[0, start]` as silence slice(s).
 3. **Fill the window.** From `cursor`, take every remaining word whose `end ≤ cursor + max_duration`. If this is all
@@ -64,6 +64,8 @@ Steps:
    - otherwise: the current slice ends at `a + max_edge_silence`, the next starts at `b - max_edge_silence`, and the
      middle `[a + max_edge_silence, b - max_edge_silence]` is emitted as silence slice(s) if it is
      ≥ `min_silence_sample`, otherwise dropped.
+   - if the end is clamped to `cursor + max_duration` (step 4), the next slice still starts no earlier than
+     `b - max_edge_silence`; the silence in between follows the same silence-slice rule.
 6. Set `cursor` to the next slice's start and continue at step 3.
 7. **Lesson end.** The last speech slice ends at
    `min(last_word.end + max_edge_silence, audio_duration, cursor + max_duration)`. If the

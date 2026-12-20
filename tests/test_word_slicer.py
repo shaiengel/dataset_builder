@@ -159,8 +159,22 @@ def _assert_invariants(slices, words, audio_duration, max_duration=30.0):
             assert s.words
             for w in s.words:
                 assert s.start - eps <= w.start and w.end <= s.end + eps
-    # Every input word is kept exactly once, in order (texts are unique in these tests)
-    assert [w.word for s in slices for w in s.words] == [w.word for w in sorted(words, key=lambda w: w.start)]
+    # Every input word is kept exactly once, in transcript order (texts are unique in these tests)
+    assert [w.word for s in slices for w in s.words] == [w.word for w in words]
+
+
+def test_words_keep_transcript_order_when_aligner_starts_are_out_of_order():
+    words = [_w(0, 5, " a"), _w(4, 6, " b"), _w(3, 4, " c"), _w(5.5, 5.6, " d")]
+    slices = WordSlicer().slice(words, 10.0)
+    assert [w.word for s in slices for w in s.words] == [" a", " b", " c", " d"]
+
+
+def test_clamped_cut_keeps_at_most_max_edge_silence_before_next_slice():
+    words = [_w(0, 29.9), _w(49.8, 55)]
+    slices = WordSlicer().slice(words, 55.0)
+    # the gap's middle (39.85) is past the 30s window, so the cut is clamped to 30; the next speech slice
+    # still starts only 10s before its first word and the rest of the gap becomes a silence slice
+    assert _spans(slices) == [(0, 30, False), (30, 39.8, True), (39.8, 55, False)]
 
 
 def test_overlapping_words_do_not_break_invariants():

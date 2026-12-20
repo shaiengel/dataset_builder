@@ -71,10 +71,13 @@ class WordSlicer:
         return slices
 
     def _clean(self, words: list[Word], audio_duration: float) -> list[Word]:
-        """Sort words, clamp them to the audio and the previous word, and drop words that can never fit in a slice."""
+        """Clamp words to the audio and the previous word, and drop words that can never fit in a slice.
+
+        Words stay in transcript order: sorting by start would reorder the text when aligner timings overlap.
+        """
         cleaned = []
         prev_end = 0.0
-        for word in sorted(words, key=lambda w: w.start):
+        for word in words:
             # Overlapping aligner timings: a word may not start before the previous one ends
             start = min(max(word.start, prev_end), audio_duration)
             end = min(max(word.end, start), audio_duration)
@@ -94,10 +97,11 @@ class WordSlicer:
         """End of the current slice and start of the next one for a cut in the gap before words[k]."""
         gap_start = words[k - 1].end
         gap_end = max(words[k].start, gap_start)
-        if (gap_end - gap_start) / 2 <= self._max_edge_silence:
-            cut = min((gap_start + gap_end) / 2, window_end)
-            return cut, cut
-        return min(gap_start + self._max_edge_silence, window_end), gap_end - self._max_edge_silence
+        # Cut in the middle, but never keep more than max_edge_silence on either side or pass the window;
+        # whatever lies between end and next_start is left to _add_silence.
+        end = min((gap_start + gap_end) / 2, gap_start + self._max_edge_silence, window_end)
+        next_start = max(end, gap_end - self._max_edge_silence)
+        return end, next_start
 
     def _choose_gap(self, words: list[Word], i: int, j: int, cursor: float, window_end: float) -> int:
         """Return k such that the cut goes in the gap before words[k]; candidates are k in i+1..j."""
