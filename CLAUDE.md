@@ -75,6 +75,7 @@ src/dataset_builder/
 - **Vtt**: List of VttCues (start, end, text, duration)
 - **SegmentResult**: Aligned segments with status (OK/TRUNCATED/NO_DATA) and truncate_at timestamp
 - **Segment**: `stable_whisper.result.Segment` with `WordTiming` objects
+- **Slice segment merge** (`_merge_slice_segments`): keeps a boundary after `.` `?` `!` or at a gap ≥ 0.3s; otherwise merges neighbours while the result is ≤ 10s. The crossover (start-only) segment is never merged. Splitting at sentence ends (not only pauses) teaches the model to emit timestamps in continuous speech
 
 ## S3 Buckets (training pipeline only)
 
