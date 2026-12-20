@@ -1,6 +1,4 @@
 import logging
-import re
-import unicodedata
 from pathlib import Path
 import uuid
 from typing import Iterator
@@ -14,9 +12,9 @@ from datasets import (
 from stable_whisper.result import Segment
 from stable_whisper.audio import AudioLoader
 from audiosample import AudioSample
-from hebrew import Hebrew
 
 from dataset_builder.domain.dataset_generator import DatasetGenerator
+from dataset_builder.infrastructure.text_normalizer import TextNormalizer
 import numpy as np
 
 logger = logging.getLogger(__name__)
@@ -27,59 +25,11 @@ logger.addHandler(handler)
 WHISPER_EXPECTED_SAMPLE_RATE = 16000
 
 
+_DEFAULT_NORMALIZER = TextNormalizer()
+
+
 def normalize_asr_text(text: str) -> str:
-    if not text:
-        return ""
-        
-    # 1. Normalize typographic characters & spaces
-    replacements = {
-        '\xa0': ' ',     # No-break space
-        '\u200b': '',    # Zero-width space
-        '\u200d': '',    # Zero-width joiner
-        '\u200e': '',    # LTR mark
-        '\u200f': '',    # RTL mark
-        '‘': "'", '’': "'", '´': "'", # Smart single quotes / isolated accents
-        '“': '"', '”': '"', '„': '"', # Smart double quotes
-        '–': '-', '—': '-', '־': '-', # Dashes and Hebrew Maqaf
-        '…': '...',      # Ellipsis
-    }
-    for old, new in replacements.items():
-        text = text.replace(old, new)
-        
-    # 2. Latin Accent Normalization 
-    # Decomposes characters (NFD), then drops the combining accent marks (Mn)
-    text = ''.join(c for c in unicodedata.normalize('NFD', text) 
-                   if unicodedata.category(c) != 'Mn')
-                   
-    # 3. Hebrew Library Normalization
-    # - normalize(): Handles presentation forms (e.g., שׁ -> ש) and ligatures
-    # - no_niqqud() & no_taamim(): Strips all vowels and cantillation marks
-    text_obj = Hebrew(text)
-    text = text_obj.normalize().no_niqqud().no_taamim().string
-    
-    # 4. Strict Whitelist Filter
-    # Keeps ONLY: English, Hebrew base letters, Geresh/Gershayim, Digits, 
-    # basic punctuation, and your specified symbols.
-    whitelist_pattern = re.compile(
-        r'[^'                  # Match anything NOT in this list:
-        r'a-zA-Z0-9'           # English & Digits
-        r'\u05D0-\u05EA'       # Hebrew Aleph-Tav
-        r'\u05F3\u05F4'        # Hebrew Geresh (׳) & Gershayim (״)
-        r'\s'                  # Whitespace (spaces, tabs, newlines)
-        r'!\"\'(),\-.:;?<>|/'      # Basic Punctuation + special tokens for Whisper
-        r'$%₪&'                # Approved Symbols
-        r']'
-    )
-    text = whitelist_pattern.sub('', text)
-    
-    # 5. Clean up extra whitespace left behind by removed characters
-    # Note: intentionally not stripping leading/trailing whitespace here -
-    # segment text from Whisper carries meaningful boundary spaces (e.g. a
-    # leading space) that must be preserved when concatenated with the
-    # surrounding timestamp tokens in _generate_examples_from_slices.
-    text = re.sub(r'\s+', ' ', text)
-    
-    return text
+    return _DEFAULT_NORMALIZER.normalize(text)
 
 
 class WhisperDatasetGenerator(DatasetGenerator):
