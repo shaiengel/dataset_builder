@@ -51,16 +51,19 @@ Steps:
    the remaining words, go to step 7. If the window is empty (the next word ends after `cursor + max_duration`
    because of leading silence), move `cursor` to `next_word.start` and retry; if it is still empty, the word is
    dropped as in step 1.
-4. **Choose the gap** among the gaps between consecutive words in the window (`gap = next.start - prev.end`): the
-   latest gap ≥ `primary_gap`; else the latest gap ≥ `fallback_gap`; else the gap with the largest length (latest
-   on ties). If the window has a single word (no gaps), the gap after it (to the next word outside the window) is used.
+4. **Choose the gap** among the gaps after each word in the window — between consecutive window words, plus the gap
+   from the last window word to the first word outside it (`gap = next.start - prev.end`): the latest gap ≥
+   `primary_gap`; else the latest gap ≥ `fallback_gap`; else the gap with the largest length (latest on ties).
+   The slice end computed in step 5 is clamped to `cursor + max_duration` (this only matters for the gap after the
+   last window word).
 5. **Cut.** For the chosen gap `[a, b]`:
    - if `(b - a) / 2 ≤ max_edge_silence`: cut at `(a + b) / 2`; the current slice ends there and the next starts there;
    - otherwise: the current slice ends at `a + max_edge_silence`, the next starts at `b - max_edge_silence`, and the
      middle `[a + max_edge_silence, b - max_edge_silence]` is emitted as silence slice(s) if it is
      ≥ `min_silence_sample`, otherwise dropped.
 6. Set `cursor` to the next slice's start and continue at step 3.
-7. **Lesson end.** The last speech slice ends at `min(last_word.end + max_edge_silence, audio_duration)`. If the
+7. **Lesson end.** The last speech slice ends at
+   `min(last_word.end + max_edge_silence, audio_duration, cursor + max_duration)`. If the
    remaining tail is ≥ `min_silence_sample`, emit it as silence slice(s).
 
 Silence slices longer than `max_duration` are split into equal parts of at most `max_duration`.
