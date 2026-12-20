@@ -19,8 +19,8 @@ class WordSlicer:
     def __init__(
         self,
         max_duration: float = 30.0,
-        primary_gap: float = 2.0,
-        fallback_gap: float = 1.0,
+        primary_gap: float = 1.0,
+        fallback_gap: float = 0.5,
         max_edge_silence: float = 10.0,
         min_silence_sample: float = 2.0,
     ) -> None:

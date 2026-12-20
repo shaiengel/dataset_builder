@@ -34,16 +34,24 @@ def test_latest_primary_gap_is_chosen():
     assert slices[1].words == words[3:]
 
 
-def test_fallback_gap_used_when_no_primary_gap():
-    words = [_w(0, 10), _w(11.2, 20), _w(20.5, 29), _w(29.5, 40)]
-    slices = WordSlicer().slice(words, 40.0)
-    assert _spans(slices) == [(0, 10.6, False), (10.6, 40, False)]
+def test_late_one_second_gap_beats_earlier_longer_gap():
+    words = [_w(0, 8), _w(10.5, 15), _w(15.1, 22), _w(23.2, 29), _w(29.1, 40)]
+    slices = WordSlicer().slice(words, 45.0)
+    # gaps 2.5s (8-10.5) and 1.2s (22-23.2) are both >= 1s: the latest wins
+    assert _spans(slices) == [(0, 22.6, False), (22.6, 45, False)]
+
+
+def test_fallback_half_second_gap_used_when_no_primary_gap():
+    words = [_w(0, 8), _w(8.9, 15), _w(15.1, 22), _w(22.6, 29), _w(29.1, 40)]
+    slices = WordSlicer().slice(words, 45.0)
+    # no gap >= 1s; gaps 0.9s and 0.6s are both >= 0.5s: the latest wins over the longest
+    assert _spans(slices) == [(0, 22.3, False), (22.3, 45, False)]
 
 
 def test_longest_gap_used_when_no_fallback_gap():
-    words = [_w(0, 10), _w(10.3, 20), _w(20.8, 29), _w(29.1, 40)]
+    words = [_w(0, 10), _w(10.3, 20), _w(20.4, 29), _w(29.1, 40)]
     slices = WordSlicer().slice(words, 40.0)
-    assert _spans(slices) == [(0, 20.4, False), (20.4, 40, False)]
+    assert _spans(slices) == [(0, 20.2, False), (20.2, 40, False)]
 
 
 def test_gap_after_window_is_a_candidate_and_cut_is_clamped():

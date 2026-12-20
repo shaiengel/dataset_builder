@@ -21,7 +21,7 @@ filter at 30 or above.
 | Output format | HuggingFace dataset (Arrow), saved to `output/parakeet_dataset`, uploaded with the existing CLI |
 | Max sample length | 30s (configurable) |
 | Text | Punctuation kept; English kept; same normalization as Whisper minus the Whisper-only chars `<>\|` (configurable) |
-| Cut rule | Latest gap ≥ 2.0s, else latest gap ≥ 1.0s, else the longest gap in the window; cut at the middle of the gap |
+| Cut rule | Latest gap ≥ 1.0s, else latest gap ≥ 0.5s, else the longest gap in the window; cut at the middle of the gap |
 | Long gaps | Each neighbouring speech slice keeps at most 10s of silence; a remaining middle ≥ 2.0s becomes text-free `is_silence` samples |
 | Metadata | Kept (shape of the Whisper metadata) plus `is_silence`; `prev_transcript` / `has_prev` are kept for traceability only — Parakeet does not use previous context |
 | Structure | Same layering as the rest of the repo: domain ABC, infrastructure implementations, `LessonProcessor` service, DI container, `Config` |
@@ -37,8 +37,8 @@ Parameters (constructor, from `Config` via DI):
 | Name | Default | Meaning |
 |---|---|---|
 | `max_duration` | 30.0 | Longest slice, speech or silence |
-| `primary_gap` | 2.0 | Preferred minimum gap to cut at |
-| `fallback_gap` | 1.0 | Minimum gap when no primary gap exists |
+| `primary_gap` | 1.0 | Preferred minimum gap to cut at |
+| `fallback_gap` | 0.5 | Minimum gap when no primary gap exists |
 | `max_edge_silence` | 10.0 | Most silence a speech slice keeps on either side of its words |
 | `min_silence_sample` | 2.0 | Shortest leftover silence emitted as an `is_silence` slice; shorter leftovers are dropped |
 
@@ -122,8 +122,8 @@ one speech slice; silence slices contain no words.
 |---|---|---|
 | `output_parakeet_dataset_path` | `OUTPUT_PARAKEET_DATASET_PATH` | `output/parakeet_dataset` |
 | `parakeet_max_duration` | `PARAKEET_MAX_DURATION` | `30.0` |
-| `parakeet_primary_gap` | `PARAKEET_PRIMARY_GAP` | `2.0` |
-| `parakeet_fallback_gap` | `PARAKEET_FALLBACK_GAP` | `1.0` |
+| `parakeet_primary_gap` | `PARAKEET_PRIMARY_GAP` | `1.0` |
+| `parakeet_fallback_gap` | `PARAKEET_FALLBACK_GAP` | `0.5` |
 | `parakeet_max_edge_silence` | `PARAKEET_MAX_EDGE_SILENCE` | `10.0` |
 | `parakeet_min_silence_sample` | `PARAKEET_MIN_SILENCE_SAMPLE` | `2.0` |
 | `parakeet_excluded_chars` | `PARAKEET_EXCLUDED_CHARS` | `<>\|` |
@@ -165,8 +165,8 @@ uv run python -m dataset_builder.infrastructure.hf_dataset_manager \
 
 ## Testing
 
-- `tests/test_word_slicer.py` (synthetic words, no audio): all words fit → one slice; latest ≥2s gap chosen; fallback
-  to ≥1s; fallback to the longest gap; middle cut for gaps ≤ 20s; gap > 20s → 10s edges + silence slices ≤ 30s;
+- `tests/test_word_slicer.py` (synthetic words, no audio): all words fit → one slice; latest ≥1s gap chosen; fallback
+  to ≥0.5s; fallback to the longest gap; middle cut for gaps ≤ 20s; gap > 20s → 10s edges + silence slices ≤ 30s;
   leftover < 2s dropped; long silence at lesson start/end; word > 30s skipped; invariants (ordered, non-overlapping,
   ≤ 30s, each word in exactly one slice).
 - `tests/test_text_normalizer.py`: `<>|` excluded vs kept; English and punctuation preserved; Whisper output unchanged.
