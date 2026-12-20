@@ -21,7 +21,7 @@ filter at 30 or above.
 | Output format | HuggingFace dataset (Arrow), saved to `output/parakeet_dataset`, uploaded with the existing CLI |
 | Max sample length | 30s (configurable) |
 | Text | Punctuation kept; English kept; same normalization as Whisper minus the Whisper-only chars `<>\|` (configurable) |
-| Cut rule | Latest gap ≥ 1.0s, else latest gap ≥ 0.5s, else the longest gap in the window; cut at the middle of the gap |
+| Cut rule | Among cuts that leave a slice ≥ 5s (all cuts if none does): latest gap ≥ 1.0s, else latest gap ≥ 0.5s, else the longest gap; cut at the middle of the gap |
 | Long gaps | Each neighbouring speech slice keeps at most 10s of silence; a remaining middle ≥ 2.0s becomes text-free `is_silence` samples |
 | Metadata | Kept (shape of the Whisper metadata) plus `is_silence`; `prev_transcript` / `has_prev` are kept for traceability only — Parakeet does not use previous context |
 | Structure | Same layering as the rest of the repo: domain ABC, infrastructure implementations, `LessonProcessor` service, DI container, `Config` |
@@ -41,6 +41,7 @@ Parameters (constructor, from `Config` via DI):
 | `fallback_gap` | 0.5 | Minimum gap when no primary gap exists |
 | `max_edge_silence` | 10.0 | Most silence a speech slice keeps on either side of its words |
 | `min_silence_sample` | 2.0 | Shortest leftover silence emitted as an `is_silence` slice; shorter leftovers are dropped |
+| `min_slice_duration` | 5.0 | A cut is only a candidate if the slice it ends is at least this long (all cuts are candidates if none is) |
 
 Steps:
 
@@ -54,6 +55,8 @@ Steps:
 4. **Choose the gap** among the gaps after each word in the window — between consecutive window words, plus the gap
    from the last window word to the first word outside it (`gap = next.start - prev.end`): the latest gap ≥
    `primary_gap`; else the latest gap ≥ `fallback_gap`; else the gap with the largest length (latest on ties).
+   Only gaps whose cut (step 5) ends the current slice at ≥ `cursor + min_slice_duration` are candidates; if no gap
+   qualifies, all gaps are.
    The slice end computed in step 5 is clamped to `cursor + max_duration` (this only matters for the gap after the
    last window word).
 5. **Cut.** For the chosen gap `[a, b]`:
@@ -126,6 +129,7 @@ one speech slice; silence slices contain no words.
 | `parakeet_fallback_gap` | `PARAKEET_FALLBACK_GAP` | `0.5` |
 | `parakeet_max_edge_silence` | `PARAKEET_MAX_EDGE_SILENCE` | `10.0` |
 | `parakeet_min_silence_sample` | `PARAKEET_MIN_SILENCE_SAMPLE` | `2.0` |
+| `parakeet_min_slice_duration` | `PARAKEET_MIN_SLICE_DURATION` | `5.0` |
 | `parakeet_excluded_chars` | `PARAKEET_EXCLUDED_CHARS` | `<>\|` |
 
 ## Output schema

@@ -12,7 +12,8 @@ class WordSlicer:
     Groups aligned words into slices of at most max_duration seconds.
 
     Each slice takes as many words as fit, then cuts in the middle of the latest gap >= primary_gap
-    (else the latest >= fallback_gap, else the longest gap). A speech slice keeps at most max_edge_silence
+    (else the latest >= fallback_gap, else the longest gap), considering only cuts that leave a slice of at
+    least min_slice_duration (all cuts if none does). A speech slice keeps at most max_edge_silence
     of silence on either side; the rest of a long silence becomes silence slices (if >= min_silence_sample).
     """
 
@@ -23,12 +24,14 @@ class WordSlicer:
         fallback_gap: float = 0.5,
         max_edge_silence: float = 10.0,
         min_silence_sample: float = 2.0,
+        min_slice_duration: float = 5.0,
     ) -> None:
         self._max_duration = max_duration
         self._primary_gap = primary_gap
         self._fallback_gap = fallback_gap
         self._max_edge_silence = max_edge_silence
         self._min_silence_sample = min_silence_sample
+        self._min_slice_duration = min_slice_duration
 
     def slice(self, words: list[Word], audio_duration: float) -> list[Slice]:
         words = self._clean(words, audio_duration)
@@ -57,14 +60,8 @@ class WordSlicer:
                 self._add_silence(slices, end, audio_duration)
                 break
 
-            k = self._choose_gap(words, i, j)
-            gap_start = words[k - 1].end
-            gap_end = max(words[k].start, gap_start)
-            if (gap_end - gap_start) / 2 <= self._max_edge_silence:
-                end = next_start = min((gap_start + gap_end) / 2, window_end)
-            else:
-                end = min(gap_start + self._max_edge_silence, window_end)
-                next_start = gap_end - self._max_edge_silence
+            k = self._choose_gap(words, i, j, cursor, window_end)
+            end, next_start = self._cut(words, k, window_end)
 
             slices.append(Slice(start=cursor, end=end, words=words[i:k]))
             self._add_silence(slices, end, next_start)
@@ -93,10 +90,23 @@ class WordSlicer:
                 cleaned.append(Word(word=word.word, start=start, end=end, probability=word.probability))
         return cleaned
 
-    def _choose_gap(self, words: list[Word], i: int, j: int) -> int:
+    def _cut(self, words: list[Word], k: int, window_end: float) -> tuple[float, float]:
+        """End of the current slice and start of the next one for a cut in the gap before words[k]."""
+        gap_start = words[k - 1].end
+        gap_end = max(words[k].start, gap_start)
+        if (gap_end - gap_start) / 2 <= self._max_edge_silence:
+            cut = min((gap_start + gap_end) / 2, window_end)
+            return cut, cut
+        return min(gap_start + self._max_edge_silence, window_end), gap_end - self._max_edge_silence
+
+    def _choose_gap(self, words: list[Word], i: int, j: int, cursor: float, window_end: float) -> int:
         """Return k such that the cut goes in the gap before words[k]; candidates are k in i+1..j."""
+        candidates = [
+            k for k in range(i + 1, j + 1)
+            if self._cut(words, k, window_end)[0] - cursor >= self._min_slice_duration
+        ] or list(range(i + 1, j + 1))
         # Round to ms to avoid float noise (e.g. 7.0 - 5.0 slightly below 2.0)
-        gaps = [(k, round(max(words[k].start - words[k - 1].end, 0.0), 3)) for k in range(i + 1, j + 1)]
+        gaps = [(k, round(max(words[k].start - words[k - 1].end, 0.0), 3)) for k in candidates]
         for threshold in (self._primary_gap, self._fallback_gap):
             qualifying = [k for k, gap in gaps if gap >= threshold]
             if qualifying:

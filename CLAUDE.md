@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 1. **Training pipeline** (`main.py`) — reads lesson files from S3 (JSON transcript, VTT subtitles, MP3 audio), aligns them, and produces a HuggingFace dataset of 30-second audio slices with Whisper-style timestamp tokens for fine-tuning.
 2. **Evaluation pipeline** (`eval_main.py`) — reads local MP3 and plain-text transcripts from `evaluation/`, and produces a HuggingFace dataset with full-lesson audio, reference transcripts, and metadata for WER evaluation.
-3. **Parakeet training pipeline** (`parakeet_main.py`) — same S3 inputs and alignment as the training pipeline, but produces plain-text samples of at most 30s (no timestamp tokens) for NeMo Parakeet fine-tuning. Cuts in the middle of the latest silence ≥ 1s (else ≥ 0.5s, else the longest); silences longer than 20s keep 10s on each side and the rest becomes text-free `is_silence` samples.
+3. **Parakeet training pipeline** (`parakeet_main.py`) — same S3 inputs and alignment as the training pipeline, but produces plain-text samples of at most 30s (no timestamp tokens) for NeMo Parakeet fine-tuning. Cuts in the middle of the latest silence ≥ 1s (else ≥ 0.5s, else the longest) that leaves a sample of at least 5s; silences longer than 20s keep 10s on each side and the rest becomes text-free `is_silence` samples.
 
 ## Prerequisites
 

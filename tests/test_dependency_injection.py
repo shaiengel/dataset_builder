@@ -27,6 +27,7 @@ def test_parakeet_container_wires_parakeet_generator():
     assert isinstance(generator, ParakeetDatasetGenerator)
     assert generator._slicer._max_duration == config.parakeet_max_duration
     assert generator._slicer._max_edge_silence == config.parakeet_max_edge_silence
+    assert generator._slicer._min_slice_duration == config.parakeet_min_slice_duration
     assert generator._normalizer.normalize("a|b") == "ab"
 
 

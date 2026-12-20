@@ -78,6 +78,7 @@ class ParakeetContainer(DependenciesContainer):
         fallback_gap=DependenciesContainer.config.provided.parakeet_fallback_gap,
         max_edge_silence=DependenciesContainer.config.provided.parakeet_max_edge_silence,
         min_silence_sample=DependenciesContainer.config.provided.parakeet_min_silence_sample,
+        min_slice_duration=DependenciesContainer.config.provided.parakeet_min_slice_duration,
     )
 
     dataset_generator = providers.Singleton(

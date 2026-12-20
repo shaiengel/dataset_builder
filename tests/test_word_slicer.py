@@ -54,6 +54,32 @@ def test_longest_gap_used_when_no_fallback_gap():
     assert _spans(slices) == [(0, 20.2, False), (20.2, 40, False)]
 
 
+def test_cut_leaving_less_than_min_slice_duration_is_not_chosen():
+    words = [_w(0.3, 1.5), _w(2.7, 10), _w(10.2, 20), _w(20.6, 29), _w(29.2, 35)]
+    slices = WordSlicer().slice(words, 40.0)
+    # the 1.2s gap after the first word would leave a 2.1s slice; the 0.6s gap at 20-20.6 is used instead
+    assert _spans(slices) == [(0, 20.3, False), (20.3, 40, False)]
+
+
+def test_longest_gap_among_cuts_leaving_min_slice_duration():
+    words = [_w(0.3, 1.5), _w(2.7, 10), _w(10.3, 20), _w(20.4, 29), _w(29.1, 35)]
+    slices = WordSlicer().slice(words, 40.0)
+    # 1.2s gap excluded (2.1s slice); no other gap >= 0.5s, so the longest allowed one (0.4s) wins
+    assert _spans(slices) == [(0, 20.2, False), (20.2, 40, False)]
+
+
+def test_all_cuts_considered_when_none_leaves_min_slice_duration():
+    words = [_w(0, 1), _w(1.5, 2), _w(3.5, 33)]
+    slices = WordSlicer().slice(words, 33.5)
+    assert _spans(slices) == [(0, 2.75, False), (3.5, 33.5, False)]
+
+
+def test_min_slice_duration_is_configurable():
+    words = [_w(0.3, 1.5), _w(2.7, 10), _w(10.2, 20), _w(20.6, 29), _w(29.2, 35)]
+    slices = WordSlicer(min_slice_duration=0.0).slice(words, 40.0)
+    assert _spans(slices)[0] == (0, 2.1, False)
+
+
 def test_gap_after_window_is_a_candidate_and_cut_is_clamped():
     words = [_w(0, 10), _w(10.1, 28), _w(33, 40)]
     slices = WordSlicer().slice(words, 45.0)
