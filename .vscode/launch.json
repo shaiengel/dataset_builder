@@ -64,6 +64,18 @@
             "args": ["--limit", "500"]
         },
         {
+            "name": "Python: parakeet_main.py (batch 500)",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/parakeet_main.py",
+            "console": "integratedTerminal",
+            "cwd": "${workspaceFolder}",
+            "env": {
+                "AWS_PROFILE": "portal"
+            },
+            "args": ["--limit", "500"]
+        },
+        {
             "name": "Python: eval_main.py",
             "type": "debugpy",
             "request": "launch",
