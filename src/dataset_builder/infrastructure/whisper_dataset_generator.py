@@ -33,8 +33,18 @@ def normalize_asr_text(text: str) -> str:
 
 
 class WhisperDatasetGenerator(DatasetGenerator):
-    def __init__(self) -> None:
-        self._sample_rate = WHISPER_EXPECTED_SAMPLE_RATE    
+    def __init__(
+        self,
+        normalizer: TextNormalizer | None = None,
+        slice_length: int = 30,
+        per_sample_quality_threshold: float = 0,
+        per_segment_quality_threshold: float = 0,
+    ) -> None:
+        self._sample_rate = WHISPER_EXPECTED_SAMPLE_RATE
+        self._normalizer = normalizer or TextNormalizer()
+        self._slice_length = slice_length
+        self._per_sample_quality_threshold = per_sample_quality_threshold
+        self._per_segment_quality_threshold = per_segment_quality_threshold
     
     def _get_segment_word_scores(self, segment: Segment) -> list[float]:
         """
@@ -366,7 +376,7 @@ class WhisperDatasetGenerator(DatasetGenerator):
                     for segment in slice["segments"]:
                         slice_text += self._get_timestamp_token_text(segment["start"])
                         if "text" in segment:
-                            slice_text += f'{normalize_asr_text(segment["text"])}{self._get_timestamp_token_text(segment["end"])}'
+                            slice_text += f'{self._normalizer.normalize(segment["text"])}{self._get_timestamp_token_text(segment["end"])}'
                     all_word_scores = [score for segment in slice["segments"] for score in segment.get("word_scores", [])]
                     segments_quality_score = self._calculate_median_quality_score(all_word_scores)                    
                     slice_audio_data = self._get_slice_audio_data(audio_loader, slice, slice_length)
@@ -427,19 +437,19 @@ class WhisperDatasetGenerator(DatasetGenerator):
 
     def prepare_training_dataset(
         self,
-        slice_length: int = 30,
-        segments: list[Segment] = None,
-        audio_file: str = None,
-        per_sample_quality_threshold: float = 0,
-        per_segment_quality_threshold: float = 0,
-        metadata: dict = None,
-        copy_metadata_fields: list[str] = [],
-        ) -> Dataset:
+        segments: list[Segment],
+        audio_file: str,
+        metadata: dict,
+        copy_metadata_fields: list[str],
+    ) -> Dataset | None:
         """
         Prepare captioned datasets from the folder.
         Produce audio slices and corresponding text including previous text when available
         Returns a HuggingFace Dataset. Splitting (if needed) should be applied outside this function.
         """
+        slice_length = self._slice_length
+        per_sample_quality_threshold = self._per_sample_quality_threshold
+        per_segment_quality_threshold = self._per_segment_quality_threshold
 
         # Check sample quality before processing
         if not self._is_sample_quality_sufficient(metadata, per_sample_quality_threshold):

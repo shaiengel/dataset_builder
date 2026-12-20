@@ -56,4 +56,5 @@ class DependenciesContainer(containers.DeclarativeContainer):
         dataset_generator=dataset_generator,
         dataset_manager=dataset_manager,
         config=config,
+        output_path=config.provided.output_dataset_path,
     )
