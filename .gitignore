@@ -16,6 +16,8 @@ evaluation-il/
 !eval_data.json
 !progress.json
 !failed.json
+!progress_parakeet.json
+!failed_parakeet.json
 # Virtual environments
 .venv
 
