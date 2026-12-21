@@ -33,25 +33,54 @@ class HuggingFaceDatasetManager(DatasetManager):
         logger.info("Loading dataset from %s", path)
         return load_from_disk(path)
 
-    def split_dataset(self, dataset: Dataset, test_size: float = 0.1, group_by: str | None = "source_id", seed: int = 42) -> DatasetDict:
+    def split_dataset(
+        self,
+        dataset: Dataset,
+        test_size: float = 0.1,
+        group_by: str | None = "source_id",
+        seed: int = 42,
+        exclude_from_test: frozenset[str] = frozenset(),
+    ) -> DatasetDict:
         if group_by is None:
-            logger.info("Splitting dataset randomly (test_size=%.2f)", test_size)
-            split = dataset.train_test_split(test_size=test_size, seed=seed)
+            logger.info("Splitting dataset by random rows (test_size=%.2f)", test_size)
+            split = self._split_rows(dataset, test_size, seed, exclude_from_test)
         else:
             logger.info("Splitting dataset by metadata.%s (test_size=%.2f)", group_by, test_size)
-            split = self._split_by_group(dataset, test_size, group_by, seed)
+            split = self._split_by_group(dataset, test_size, group_by, seed, exclude_from_test)
         logger.info("Train: %d rows, Test: %d rows", len(split["train"]), len(split["test"]))
         return split
 
-    def _split_by_group(self, dataset: Dataset, test_size: float, group_by: str, seed: int) -> DatasetDict:
+    @staticmethod
+    def _test_eligible(source_id: str, exclude_from_test: frozenset[str]) -> bool:
+        # Only all-digit ids (no letters) may be in test, minus the explicit exclusions.
+        return source_id.isdigit() and source_id not in exclude_from_test
+
+    def _split_rows(self, dataset: Dataset, test_size: float, seed: int, exclude_from_test: frozenset[str]) -> DatasetDict:
+        # Rows are independent samples (no previous-sample context), so lessons may straddle train/test.
+        metadata = dataset.select_columns(["metadata"])["metadata"]
+        eligible = [i for i, meta in enumerate(metadata) if self._test_eligible(meta["source_id"], exclude_from_test)]
+        rng = random.Random(seed)
+        target_rows = min(int(len(dataset) * test_size), len(eligible))
+        test_idx = rng.sample(eligible, target_rows)
+        test_set = set(test_idx)
+        train_idx = [i for i in range(len(dataset)) if i not in test_set]
+        rng.shuffle(train_idx)
+        logger.info("Test split: %d rows sampled from %d eligible rows", len(test_idx), len(eligible))
+        return DatasetDict({
+            "train": dataset.select(train_idx),
+            "test": dataset.select(test_idx),
+        })
+
+    def _split_by_group(
+        self, dataset: Dataset, test_size: float, group_by: str, seed: int, exclude_from_test: frozenset[str]
+    ) -> DatasetDict:
         # Whole groups (lessons) go to one side, so adjacent slices never straddle train/test.
         metadata = dataset.select_columns(["metadata"])["metadata"]
         groups: dict[str, list[int]] = {}
         for idx, meta in enumerate(metadata):
             groups.setdefault(meta[group_by], []).append(idx)
 
-        # Only all-digit ids are eligible for test; ids containing letters always stay in train.
-        group_ids = sorted(gid for gid in groups if gid.isdigit())
+        group_ids = sorted(gid for gid in groups if self._test_eligible(gid, exclude_from_test))
         random.Random(seed).shuffle(group_ids)
 
         target_rows = int(len(dataset) * test_size)
@@ -113,9 +142,10 @@ class HuggingFaceDatasetManager(DatasetManager):
         max_shard_size: str = "500MB",
         token: str | None = None,
         group_by: str | None = "source_id",
+        exclude_from_test: frozenset[str] = frozenset(),
     ) -> None:
         logger.info("Appending dataset (%d rows) to hub: %s", len(dataset), repo_id)
-        split = self.split_dataset(dataset, test_size=test_size, group_by=group_by)
+        split = self.split_dataset(dataset, test_size=test_size, group_by=group_by, exclude_from_test=exclude_from_test)
         batch_id = uuid.uuid4().hex[:8]
 
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -148,7 +178,8 @@ if __name__ == "__main__":
     parser.add_argument("--repo-id", required=True, help="HuggingFace Hub repo ID (e.g. org/dataset-name)")
     parser.add_argument("--test-size", type=float, default=config.test_size, help="Fraction of data for test split")
     parser.add_argument("--group-by", default="source_id", help="metadata field to keep whole groups in one split (lesson id)")
-    parser.add_argument("--random-split", action="store_true", help="Split rows randomly, ignoring --group-by")
+    parser.add_argument("--random-split", action="store_true", help="Split rows randomly, ignoring --group-by (lessons may straddle train/test)")
+    parser.add_argument("--exclude-from-test", nargs="*", default=[], help="source_ids that must stay in train")
     parser.add_argument("--split-output-path", default="output/dataset_split", help="Where to save the split dataset before upload (re-upload with --dataset-path)")
     parser.add_argument("--language", default=config.card_language, help="Dataset language code")
     parser.add_argument("--license", default=config.card_license, help="Dataset license")
@@ -167,9 +198,10 @@ if __name__ == "__main__":
     dataset = manager.load_dataset_from_disk(args.dataset_path)
 
     group_by = None if args.random_split else args.group_by
+    exclude_from_test = frozenset(args.exclude_from_test)
 
     if args.append:
-        manager.append_to_hub(dataset, args.repo_id, test_size=args.test_size, max_shard_size=config.max_shard_size, token=token, group_by=group_by)
+        manager.append_to_hub(dataset, args.repo_id, test_size=args.test_size, max_shard_size=config.max_shard_size, token=token, group_by=group_by, exclude_from_test=exclude_from_test)
     elif args.no_split:
         manager.upload_dataset_to_hub(dataset, args.repo_id, max_shard_size=config.max_shard_size, token=token)
     else:
@@ -177,7 +209,7 @@ if __name__ == "__main__":
             logger.info("Dataset on disk is already split, skipping split")
             split = dataset
         else:
-            split = manager.split_dataset(dataset, test_size=args.test_size, group_by=group_by)
+            split = manager.split_dataset(dataset, test_size=args.test_size, group_by=group_by, exclude_from_test=exclude_from_test)
             # Persist the split first so a failed upload can be retried without re-splitting.
             manager.save_to_disk(split, args.split_output_path)
         manager.upload_dataset_to_hub(split, args.repo_id, max_shard_size=config.max_shard_size, token=token)

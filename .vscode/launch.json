@@ -30,9 +30,15 @@
                 "AWS_PROFILE": "portal"
             },
             "args": [
-                "--repo-id", "portal-daf-yomi/portal-daf-yomi-whisper-talmud-dataset",
+                "--dataset-path", "output/dataset-merged",
+                "--split-output-path", "output/parakeet_dataset_split",
+                "--repo-id", "portal-daf-yomi/portal-daf-yomi-parakeet-talmud-dataset",
                 "--test-size", "0.01",
-                "--group-by", "source_id"
+                "--random-split",
+                "--exclude-from-test", "323517",
+                "--pretty-name", "Portal Daf Yomi Parakeet Talmud Dataset",
+                "--description", "Hebrew Talmud lesson audio slices with plain-text transcripts for Parakeet fine-tuning.",
+                "--template-path", "parakeet_card_template.md"
             ]
         },
         {
@@ -56,6 +62,18 @@
             "type": "debugpy",
             "request": "launch",
             "program": "${workspaceFolder}/main.py",
+            "console": "integratedTerminal",
+            "cwd": "${workspaceFolder}",
+            "env": {
+                "AWS_PROFILE": "portal"
+            },
+            "args": ["--limit", "500"]
+        },
+        {
+            "name": "Python: parakeet_main.py (batch 500)",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/parakeet_main.py",
             "console": "integratedTerminal",
             "cwd": "${workspaceFolder}",
             "env": {
@@ -93,7 +111,7 @@
             "console": "integratedTerminal",
             "cwd": "${workspaceFolder}",
             "args": [
-                "output/dataset1", "output/dataset2", "output/dataset3", "output/dataset4",
+                "output/parakeet_dataset1", "output/parakeet_dataset2", "output/parakeet_dataset3", "output/parakeet_dataset4",
                 "--output", "output/dataset-merged"
             ]
         }

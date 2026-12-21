@@ -1,6 +1,4 @@
 import logging
-import re
-import unicodedata
 from pathlib import Path
 import uuid
 from typing import Iterator
@@ -14,9 +12,9 @@ from datasets import (
 from stable_whisper.result import Segment
 from stable_whisper.audio import AudioLoader
 from audiosample import AudioSample
-from hebrew import Hebrew
 
 from dataset_builder.domain.dataset_generator import DatasetGenerator
+from dataset_builder.infrastructure.text_normalizer import TextNormalizer
 import numpy as np
 
 logger = logging.getLogger(__name__)
@@ -27,64 +25,26 @@ logger.addHandler(handler)
 WHISPER_EXPECTED_SAMPLE_RATE = 16000
 
 
+_DEFAULT_NORMALIZER = TextNormalizer()
+
+
 def normalize_asr_text(text: str) -> str:
-    if not text:
-        return ""
-        
-    # 1. Normalize typographic characters & spaces
-    replacements = {
-        '\xa0': ' ',     # No-break space
-        '\u200b': '',    # Zero-width space
-        '\u200d': '',    # Zero-width joiner
-        '\u200e': '',    # LTR mark
-        '\u200f': '',    # RTL mark
-        '‘': "'", '’': "'", '´': "'", # Smart single quotes / isolated accents
-        '“': '"', '”': '"', '„': '"', # Smart double quotes
-        '–': '-', '—': '-', '־': '-', # Dashes and Hebrew Maqaf
-        '…': '...',      # Ellipsis
-    }
-    for old, new in replacements.items():
-        text = text.replace(old, new)
-        
-    # 2. Latin Accent Normalization 
-    # Decomposes characters (NFD), then drops the combining accent marks (Mn)
-    text = ''.join(c for c in unicodedata.normalize('NFD', text) 
-                   if unicodedata.category(c) != 'Mn')
-                   
-    # 3. Hebrew Library Normalization
-    # - normalize(): Handles presentation forms (e.g., שׁ -> ש) and ligatures
-    # - no_niqqud() & no_taamim(): Strips all vowels and cantillation marks
-    text_obj = Hebrew(text)
-    text = text_obj.normalize().no_niqqud().no_taamim().string
-    
-    # 4. Strict Whitelist Filter
-    # Keeps ONLY: English, Hebrew base letters, Geresh/Gershayim, Digits, 
-    # basic punctuation, and your specified symbols.
-    whitelist_pattern = re.compile(
-        r'[^'                  # Match anything NOT in this list:
-        r'a-zA-Z0-9'           # English & Digits
-        r'\u05D0-\u05EA'       # Hebrew Aleph-Tav
-        r'\u05F3\u05F4'        # Hebrew Geresh (׳) & Gershayim (״)
-        r'\s'                  # Whitespace (spaces, tabs, newlines)
-        r'!\"\'(),\-.:;?<>|/'      # Basic Punctuation + special tokens for Whisper
-        r'$%₪&'                # Approved Symbols
-        r']'
-    )
-    text = whitelist_pattern.sub('', text)
-    
-    # 5. Clean up extra whitespace left behind by removed characters
-    # Note: intentionally not stripping leading/trailing whitespace here -
-    # segment text from Whisper carries meaningful boundary spaces (e.g. a
-    # leading space) that must be preserved when concatenated with the
-    # surrounding timestamp tokens in _generate_examples_from_slices.
-    text = re.sub(r'\s+', ' ', text)
-    
-    return text
+    return _DEFAULT_NORMALIZER.normalize(text)
 
 
 class WhisperDatasetGenerator(DatasetGenerator):
-    def __init__(self) -> None:
-        self._sample_rate = WHISPER_EXPECTED_SAMPLE_RATE    
+    def __init__(
+        self,
+        normalizer: TextNormalizer | None = None,
+        slice_length: int = 30,
+        per_sample_quality_threshold: float = 0,
+        per_segment_quality_threshold: float = 0,
+    ) -> None:
+        self._sample_rate = WHISPER_EXPECTED_SAMPLE_RATE
+        self._normalizer = normalizer or TextNormalizer()
+        self._slice_length = slice_length
+        self._per_sample_quality_threshold = per_sample_quality_threshold
+        self._per_segment_quality_threshold = per_segment_quality_threshold
     
     def _get_segment_word_scores(self, segment: Segment) -> list[float]:
         """
@@ -416,7 +376,7 @@ class WhisperDatasetGenerator(DatasetGenerator):
                     for segment in slice["segments"]:
                         slice_text += self._get_timestamp_token_text(segment["start"])
                         if "text" in segment:
-                            slice_text += f'{normalize_asr_text(segment["text"])}{self._get_timestamp_token_text(segment["end"])}'
+                            slice_text += f'{self._normalizer.normalize(segment["text"])}{self._get_timestamp_token_text(segment["end"])}'
                     all_word_scores = [score for segment in slice["segments"] for score in segment.get("word_scores", [])]
                     segments_quality_score = self._calculate_median_quality_score(all_word_scores)                    
                     slice_audio_data = self._get_slice_audio_data(audio_loader, slice, slice_length)
@@ -477,19 +437,19 @@ class WhisperDatasetGenerator(DatasetGenerator):
 
     def prepare_training_dataset(
         self,
-        slice_length: int = 30,
-        segments: list[Segment] = None,
-        audio_file: str = None,
-        per_sample_quality_threshold: float = 0,
-        per_segment_quality_threshold: float = 0,
-        metadata: dict = None,
-        copy_metadata_fields: list[str] = [],
-        ) -> Dataset:
+        segments: list[Segment],
+        audio_file: str,
+        metadata: dict,
+        copy_metadata_fields: list[str],
+    ) -> Dataset | None:
         """
         Prepare captioned datasets from the folder.
         Produce audio slices and corresponding text including previous text when available
         Returns a HuggingFace Dataset. Splitting (if needed) should be applied outside this function.
         """
+        slice_length = self._slice_length
+        per_sample_quality_threshold = self._per_sample_quality_threshold
+        per_segment_quality_threshold = self._per_segment_quality_threshold
 
         # Check sample quality before processing
         if not self._is_sample_quality_sufficient(metadata, per_sample_quality_threshold):

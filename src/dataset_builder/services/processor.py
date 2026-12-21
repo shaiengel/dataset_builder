@@ -38,6 +38,7 @@ class LessonProcessor:
         dataset_generator: DatasetGenerator,
         dataset_manager: DatasetManager,
         config: Config,
+        output_path: str,
     ) -> None:
         self._reader = reader
         self._json_parser = json_parser
@@ -46,6 +47,7 @@ class LessonProcessor:
         self._dataset_generator = dataset_generator
         self._dataset_manager = dataset_manager
         self._config = config
+        self._output_path = output_path
 
     def process(self, ids: list[str]) -> list[ProcessedLesson]:
         results = []
@@ -89,11 +91,8 @@ class LessonProcessor:
                     if segment_result.status in (AlignmentStatus.OK, AlignmentStatus.TRUNCATED):
                         logger.info("[%s] Generating training dataset", id)
                         dataset = self._dataset_generator.prepare_training_dataset(
-                            slice_length=30,
                             segments=segment_result.segments,
                             audio_file=str(wav_path),
-                            per_sample_quality_threshold=0,
-                            per_segment_quality_threshold=0,
                             metadata={"source_id": id},
                             copy_metadata_fields=["source_id"],
                         )
@@ -113,14 +112,14 @@ class LessonProcessor:
                 )                
 
         if all_datasets:
-            # output_path = Path(self._config.output_dataset_path)
+            # output_path = Path(self._output_path)
             # if output_path.exists():
             #     existing = self._dataset_manager.load_dataset_from_disk(str(output_path))
             #     logger.info("Loaded existing dataset with %d rows", len(existing))
             #     all_datasets.insert(0, existing)
 
             combined = self._dataset_manager.concatenate_all_datasets(all_datasets)
-            self._dataset_manager.save_to_disk(combined, self._config.output_dataset_path)
+            self._dataset_manager.save_to_disk(combined, self._output_path)
         else:
             logger.warning("No datasets produced — nothing saved to disk")
 
