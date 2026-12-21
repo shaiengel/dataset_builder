@@ -20,6 +20,6 @@ evaluation-il/
 !failed_parakeet.json
 # Virtual environments
 .venv
-
+output/
 # Environment variables
 .env.secret
